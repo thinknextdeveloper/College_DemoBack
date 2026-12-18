@@ -5,7 +5,7 @@ const { resolveUserAccessContext } = require('./permissionResolver.service');
 const { verifyPassword, hashPassword, hashToken } = require('../utils/password.util');
 const { signAccessToken, signRefreshToken, verifyRefreshToken } = require('../utils/jwt.util');
 const { UnauthorizedError, ForbiddenError, BadRequestError } = require('../utils/appError');
-const { USER_TYPES, MODULE_CODES } = require('../config/constants');
+const { USER_TYPES, MODULE_CODES, LOGIN_TYPES } = require('../config/constants');
 
 function getRefreshExpiryDate() {
   const d = new Date();
@@ -46,8 +46,33 @@ function formatUserPayload(userContext, accessContext) {
   };
 }
 
-async function login({ collegeCode, username, password, ipAddress, userAgent }) {
-  const normalizedCode = collegeCode ? collegeCode.trim().toUpperCase() : null;
+/**
+ * Login profiles shown on the login page.
+ * Only profiles that have at least one active user in the database are returned.
+ */
+async function getLoginTypes() {
+  const existingUserTypes = new Set(await authRepo.findActiveUserTypes());
+  return Object.values(LOGIN_TYPES)
+    .filter((lt) => lt.userTypes.some((t) => existingUserTypes.has(t)))
+    .map(({ key, title, description, requiresCollegeCode }) => ({
+      key,
+      title,
+      description,
+      requiresCollegeCode,
+    }));
+}
+
+async function login({ collegeCode, username, password, loginType, ipAddress, userAgent }) {
+  const portal = LOGIN_TYPES[loginType];
+  if (!portal) {
+    throw new BadRequestError('Invalid login type');
+  }
+  if (portal.requiresCollegeCode && !collegeCode?.trim()) {
+    throw new BadRequestError('College code is required');
+  }
+
+  // Login types that do not use a college code ignore any code sent by the client
+  const normalizedCode = portal.requiresCollegeCode ? collegeCode.trim().toUpperCase() : null;
   const normalizedUsername = username.trim();
 
   const user = await authRepo.findUserForLogin(normalizedUsername, normalizedCode);
@@ -118,6 +143,22 @@ async function login({ collegeCode, username, password, ipAddress, userAgent }) 
       usernameAttempted: normalizedUsername,
       status: 'FAILED',
       failureReason: 'Incorrect password',
+      ipAddress,
+      userAgent,
+    });
+    throw new UnauthorizedError('Invalid college code, username, or password');
+  }
+
+  // The user must belong to the login type they used (e.g. a student cannot use the Admin card).
+  // Same generic message as a wrong password so account types are not revealed.
+  if (!portal.userTypes.includes(user.UserType)) {
+    await authRepo.insertLoginHistory({
+      userId: user.UserId,
+      collegeId: user.CollegeId,
+      collegeCodeAttempted: normalizedCode,
+      usernameAttempted: normalizedUsername,
+      status: 'BLOCKED',
+      failureReason: `User type ${user.UserType} cannot use ${portal.key} login`,
       ipAddress,
       userAgent,
     });
@@ -255,6 +296,7 @@ async function changePassword({ userId, collegeId, currentPassword, newPassword,
 }
 
 module.exports = {
+  getLoginTypes,
   login,
   refreshSession,
   logout,

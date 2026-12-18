@@ -1,5 +1,4 @@
-const sql = require('mssql');
-const dbConfig = require('../config/db.config');
+const { sql, config: dbConfig } = require('../config/db');
 const logger = require('../utils/logger');
 
 let poolPromise = null;
@@ -14,14 +13,19 @@ async function getPool() {
     pool.on('error', (err) => {
       logger.error('SQL Server pool error:', err);
     });
-    poolPromise = pool.connect().then((connectedPool) => {
-      logger.info(`Connected to SQL Server database [${dbConfig.database}] at ${dbConfig.server}:${dbConfig.port}`);
-      return connectedPool;
-    }).catch((err) => {
-      poolPromise = null;
-      logger.error('Failed to connect to SQL Server:', err);
-      throw err;
-    });
+    poolPromise = pool
+      .connect()
+      .then((connectedPool) => {
+        logger.info(
+          `Connected to SQL Server database [${dbConfig.database}] at ${dbConfig.server}:${dbConfig.port}`
+        );
+        return connectedPool;
+      })
+      .catch((err) => {
+        poolPromise = null;
+        logger.error('Failed to connect to SQL Server:', err);
+        throw err;
+      });
   }
   return poolPromise;
 }
@@ -31,7 +35,9 @@ async function getPool() {
  */
 async function verifyConnection() {
   const pool = await getPool();
-  const result = await pool.request().query('SELECT DB_NAME() AS DatabaseName, @@SERVERNAME AS ServerName');
+  const result = await pool
+    .request()
+    .query('SELECT DB_NAME() AS DatabaseName, @@SERVERNAME AS ServerName');
   return result.recordset[0];
 }
 

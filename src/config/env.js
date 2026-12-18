@@ -1,8 +1,43 @@
+const fs = require('fs');
 const path = require('path');
 const dotenv = require('dotenv');
 const { z } = require('zod');
 
-dotenv.config({ path: path.resolve(__dirname, '../../.env') });
+// ---- Locate .env: try likely locations, use the first one that exists ----
+const candidatePaths = [
+  path.resolve(__dirname, '../../.env'),   // College_DemoBack/src/config/env.js -> College_DemoBack/.env
+  path.resolve(__dirname, '../.env'),
+  path.resolve(__dirname, '.env'),
+  path.resolve(process.cwd(), '.env'),     // where you run `npm start`
+];
+const envPath = candidatePaths.find((p) => fs.existsSync(p));
+
+// ---- TEMPORARY DEBUG (remove once the DB connects) ----
+console.log('[env] __dirname      :', __dirname);
+console.log('[env] cwd            :', process.cwd());
+console.log('[env] .env used      :', envPath || 'NOT FOUND');
+console.log('[env] Windows DB_USER before load:', process.env.DB_USER);
+// -------------------------------------------------------
+
+if (!envPath) {
+  console.error('No .env file found. Looked in:\n' + candidatePaths.join('\n'));
+  process.exit(1);
+}
+
+// override: true => values in .env beat any DB_* variables set in Windows
+const result = dotenv.config({ path: envPath, override: true });
+if (result.error) {
+  console.error('dotenv failed to load:', result.error.message);
+  process.exit(1);
+}
+
+// ---- TEMPORARY DEBUG (remove once the DB connects) ----
+console.log('[env] DB_HOST        :', JSON.stringify(process.env.DB_HOST));
+console.log('[env] DB_PORT        :', JSON.stringify(process.env.DB_PORT));
+console.log('[env] DB_NAME        :', JSON.stringify(process.env.DB_NAME));
+console.log('[env] DB_USER        :', JSON.stringify(process.env.DB_USER));
+console.log('[env] DB_PASSWORD    :', JSON.stringify(process.env.DB_PASSWORD));
+// -------------------------------------------------------
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
