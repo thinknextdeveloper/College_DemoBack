@@ -40,7 +40,7 @@ test.after(async () => {
 test('Academic Masters CRUD, Single Current Session, Safe Delete, Integration & CollegeId Isolation', async () => {
   const suffix = Date.now().toString().slice(-6);
 
-  // Login as Super Admin & create two colleges
+  // Login as Super Admin & create two college/;
   const saLogin = await api('/auth/login', {
     method: 'POST',
     body: { username: 'superadmin', password: process.env.SEED_SUPERADMIN_PASSWORD || 'SuperAdmin@2026!' },

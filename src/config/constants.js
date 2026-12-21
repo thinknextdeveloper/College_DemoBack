@@ -7,6 +7,31 @@ const USER_TYPES = {
   CUSTOM: 'CUSTOM',
 };
 
+// Must be declared AFTER USER_TYPES because it reads from it
+const LOGIN_TYPES = {
+  SUPER_ADMIN: {
+    key: 'SUPER_ADMIN',
+    title: 'Super Admin Login',
+    description: 'Create and manage colleges, plans and global settings.',
+    requiresCollegeCode: false,
+    userTypes: [USER_TYPES.SUPER_ADMIN],
+  },
+  COLLEGE_ADMIN: {
+    key: 'COLLEGE_ADMIN',
+    title: 'College Admin Login',
+    description: 'Manage your campus workspace with your college code.',
+    requiresCollegeCode: true,
+    userTypes: [USER_TYPES.COLLEGE_ADMIN],
+  },
+  STUDENT: {
+    key: 'STUDENT',
+    title: 'Student Login',
+    description: 'Access your student services and account.',
+    requiresCollegeCode: false,   // was true
+    userTypes: [USER_TYPES.STUDENT],
+  },
+};
+
 const DATA_SCOPES = {
   GLOBAL: 'GLOBAL',
   COLLEGE: 'COLLEGE',
@@ -69,6 +94,7 @@ const ATTENDANCE_STATUSES = ['PRESENT', 'ABSENT', 'LEAVE'];
 
 module.exports = {
   USER_TYPES,
+  LOGIN_TYPES,
   DATA_SCOPES,
   MODULE_CODES,
   PERMISSION_ACTIONS,
