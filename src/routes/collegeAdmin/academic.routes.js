@@ -1,6 +1,8 @@
 const express = require('express');
+const multer = require('multer');
 const ctrl = require('../../controllers/collegeAdmin/academic.controller');
 const mastersCtrl = require('../../controllers/collegeAdmin/academicMasters.controller');
+const bulkCtrl = require('../../controllers/collegeAdmin/academicBulk.controller');
 const { authenticate } = require('../../middleware/auth.middleware');
 const { enforceCollegeIsolation } = require('../../middleware/tenant.middleware');
 const { requireModule } = require('../../middleware/moduleGate.middleware');
@@ -17,6 +19,8 @@ const {
   statusToggleSchema,
 } = require('../../validators/academic.validator');
 const { MODULE_CODES } = require('../../config/constants');
+
+const memoryUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
 
 const router = express.Router();
 router.use(authenticate, enforceCollegeIsolation, requireModule(MODULE_CODES.ACADEMIC));
@@ -80,13 +84,22 @@ router.delete('/allocations/:id', requirePermission('ACADEMIC.DELETE'), ctrl.del
 // Timetables, Calendar & Holidays
 router.get('/timetables', requirePermission('ACADEMIC.VIEW'), ctrl.listTimetables);
 router.post('/timetables', requirePermission('ACADEMIC.ADD'), ctrl.createTimetable);
+router.put('/timetables/:id', requirePermission('ACADEMIC.EDIT'), ctrl.updateTimetable);
 router.delete('/timetables/:id', requirePermission('ACADEMIC.DELETE'), ctrl.deleteTimetable);
 
 router.get('/calendar', requirePermission('ACADEMIC.VIEW'), ctrl.listCalendar);
 router.post('/calendar', requirePermission('ACADEMIC.ADD'), ctrl.createCalendarEvent);
+router.put('/calendar/:id', requirePermission('ACADEMIC.EDIT'), ctrl.updateCalendarEvent);
+router.delete('/calendar/:id', requirePermission('ACADEMIC.DELETE'), ctrl.deleteCalendarEvent);
 
 router.get('/holidays', requirePermission('ACADEMIC.VIEW'), ctrl.listHolidays);
 router.post('/holidays', requirePermission('ACADEMIC.ADD'), ctrl.createHoliday);
+router.put('/holidays/:id', requirePermission('ACADEMIC.EDIT'), ctrl.updateHoliday);
+router.delete('/holidays/:id', requirePermission('ACADEMIC.DELETE'), ctrl.deleteHoliday);
+
+// Academic Masters Excel Bulk Import & Export
+router.get('/export-excel/:entity', requirePermission(['ACADEMIC.EXPORT', 'ACADEMIC.VIEW']), bulkCtrl.exportAcademicExcel);
+router.post('/bulk-import/:entity', requirePermission('ACADEMIC.ADD'), memoryUpload.single('file'), bulkCtrl.bulkImportAcademicExcel);
 
 // Unified 26-Master Academic Registry + Batch Student Directory
 router.get('/masters-catalog', requirePermission('ACADEMIC.VIEW'), mastersCtrl.getCatalog);

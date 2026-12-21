@@ -338,6 +338,18 @@ const ACADEMIC_SQL = {
       AND (@CourseId IS NULL OR a.CourseId = @CourseId)
     ORDER BY a.CreatedAt DESC;
   `,
+  FIND_DUPLICATE_ALLOCATION: `
+    SELECT TOP 1 AllocationId
+    FROM dbo.StaffSubjectAllocations
+    WHERE CollegeId = @CollegeId
+      AND IsActive = 1
+      AND StaffId = @StaffId
+      AND SessionId = @SessionId
+      AND ClassId = @ClassId
+      AND SubjectId = @SubjectId
+      AND ISNULL(SectionId, 0) = ISNULL(@SectionId, 0);
+  `,
+
   CREATE_ALLOCATION: `
     INSERT INTO dbo.StaffSubjectAllocations (CollegeId, StaffId, DepartmentId, CourseId, BatchId, SessionId, ClassId, SectionId, SubjectId, SemesterId, IsActive)
     OUTPUT INSERTED.*
@@ -369,6 +381,59 @@ const ACADEMIC_SQL = {
       WHEN 'MONDAY' THEN 1 WHEN 'TUESDAY' THEN 2 WHEN 'WEDNESDAY' THEN 3
       WHEN 'THURSDAY' THEN 4 WHEN 'FRIDAY' THEN 5 WHEN 'SATURDAY' THEN 6 ELSE 7 END, t.StartTime ASC;
   `,
+  CHECK_TIMETABLE_CONFLICTS: `
+    SELECT t.TimetableId, t.DayOfWeek, t.StartTime, t.EndTime, t.RoomNo,
+           t.ClassId, cl.ClassName, t.SectionId, sec.SectionName,
+           t.StaffId, st.FullName AS StaffName,
+           t.ClassroomId, t.LabId,
+           CASE
+             WHEN @StaffId IS NOT NULL AND t.StaffId = @StaffId THEN N'STAFF_CONFLICT'
+             WHEN (@ClassroomId IS NOT NULL AND t.ClassroomId = @ClassroomId)
+                  OR (@LabId IS NOT NULL AND t.LabId = @LabId)
+                  OR (@RoomNo IS NOT NULL AND LTRIM(RTRIM(@RoomNo)) <> N'' AND LOWER(LTRIM(RTRIM(ISNULL(t.RoomNo, N'')))) = LOWER(LTRIM(RTRIM(@RoomNo))))
+                  THEN N'ROOM_CONFLICT'
+             ELSE N'CLASS_SECTION_CONFLICT'
+           END AS ConflictType
+    FROM dbo.Timetables t
+    INNER JOIN dbo.Classes cl ON cl.ClassId = t.ClassId
+    LEFT JOIN dbo.Sections sec ON sec.SectionId = t.SectionId
+    LEFT JOIN dbo.Staff st ON st.StaffId = t.StaffId
+    WHERE t.CollegeId = @CollegeId
+      AND t.IsDeleted = 0
+      AND t.SessionId = @SessionId
+      AND UPPER(t.DayOfWeek) = UPPER(@DayOfWeek)
+      AND (@ExcludeTimetableId IS NULL OR t.TimetableId <> @ExcludeTimetableId)
+      AND (@StartTime < t.EndTime AND @EndTime > t.StartTime)
+      AND (
+        (@StaffId IS NOT NULL AND t.StaffId = @StaffId)
+        OR (@ClassroomId IS NOT NULL AND t.ClassroomId = @ClassroomId)
+        OR (@LabId IS NOT NULL AND t.LabId = @LabId)
+        OR (@RoomNo IS NOT NULL AND LTRIM(RTRIM(@RoomNo)) <> N'' AND LOWER(LTRIM(RTRIM(ISNULL(t.RoomNo, N'')))) = LOWER(LTRIM(RTRIM(@RoomNo))))
+        OR (t.ClassId = @ClassId AND (@SectionId IS NULL OR t.SectionId IS NULL OR t.SectionId = @SectionId))
+      );
+  `,
+
+  UPDATE_TIMETABLE: `
+    UPDATE dbo.Timetables
+    SET SessionId = @SessionId,
+        BatchId = @BatchId,
+        ClassId = @ClassId,
+        SectionId = @SectionId,
+        SubjectId = @SubjectId,
+        StaffId = @StaffId,
+        SemesterId = @SemesterId,
+        WorkingDayId = @WorkingDayId,
+        TimeSlotId = @TimeSlotId,
+        ClassroomId = @ClassroomId,
+        LabId = @LabId,
+        DayOfWeek = @DayOfWeek,
+        StartTime = @StartTime,
+        EndTime = @EndTime,
+        RoomNo = @RoomNo
+    OUTPUT INSERTED.*
+    WHERE TimetableId = @TimetableId AND CollegeId = @CollegeId AND IsDeleted = 0;
+  `,
+
   CREATE_TIMETABLE: `
     INSERT INTO dbo.Timetables (CollegeId, SessionId, BatchId, ClassId, SectionId, SubjectId, StaffId, SemesterId, WorkingDayId, TimeSlotId, ClassroomId, LabId, DayOfWeek, StartTime, EndTime, RoomNo)
     OUTPUT INSERTED.*
@@ -383,12 +448,27 @@ const ACADEMIC_SQL = {
     OUTPUT INSERTED.*
     VALUES (@CollegeId, @SessionId, @Title, @EventType, @StartDate, @EndDate, @Description);
   `,
+  UPDATE_CALENDAR: `
+    UPDATE dbo.AcademicCalendar
+    SET SessionId = @SessionId, Title = @Title, EventType = @EventType,
+        StartDate = @StartDate, EndDate = @EndDate, Description = @Description
+    OUTPUT INSERTED.*
+    WHERE CalendarId = @CalendarId AND CollegeId = @CollegeId AND IsDeleted = 0;
+  `,
+  DELETE_CALENDAR: `UPDATE dbo.AcademicCalendar SET IsDeleted = 1 WHERE CalendarId = @CalendarId AND CollegeId = @CollegeId AND IsDeleted = 0;`,
   LIST_HOLIDAYS: `SELECT * FROM dbo.Holidays WHERE CollegeId = @CollegeId AND IsDeleted = 0 ORDER BY HolidayDate ASC;`,
   CREATE_HOLIDAY: `
     INSERT INTO dbo.Holidays (CollegeId, SessionId, HolidayName, HolidayDate, Description)
     OUTPUT INSERTED.*
     VALUES (@CollegeId, @SessionId, @HolidayName, @HolidayDate, @Description);
   `,
+  UPDATE_HOLIDAY: `
+    UPDATE dbo.Holidays
+    SET SessionId = @SessionId, HolidayName = @HolidayName, HolidayDate = @HolidayDate, Description = @Description
+    OUTPUT INSERTED.*
+    WHERE HolidayId = @HolidayId AND CollegeId = @CollegeId AND IsDeleted = 0;
+  `,
+  DELETE_HOLIDAY: `UPDATE dbo.Holidays SET IsDeleted = 1 WHERE HolidayId = @HolidayId AND CollegeId = @CollegeId AND IsDeleted = 0;`,
 
   LIST_HOD_CANDIDATES: `
     SELECT UserId, FullName, Username, UserType

@@ -3,11 +3,14 @@ const DASHBOARD_SQL = require('../sql/dashboard.sql');
 const collegeRepo = require('./college.repository');
 
 async function getCollegeDashboard(collegeId) {
-  const [summaryRes, courseRes, trendRes, activityRes, college] = await Promise.all([
-    executeQuery(DASHBOARD_SQL.GET_COLLEGE_DASHBOARD, [{ name: 'CollegeId', type: sql.Int, value: collegeId }]),
-    executeQuery(DASHBOARD_SQL.COURSE_WISE_STATS, [{ name: 'CollegeId', type: sql.Int, value: collegeId }]),
-    executeQuery(DASHBOARD_SQL.ADMISSION_TREND, [{ name: 'CollegeId', type: sql.Int, value: collegeId }]),
-    executeQuery(DASHBOARD_SQL.RECENT_ACTIVITIES, [{ name: 'CollegeId', type: sql.Int, value: collegeId }]),
+  const params = [{ name: 'CollegeId', type: sql.Int, value: collegeId }];
+  const [summaryRes, attRes, deptRes, courseRes, trendRes, activityRes, college] = await Promise.all([
+    executeQuery(DASHBOARD_SQL.GET_COLLEGE_DASHBOARD, params),
+    executeQuery(DASHBOARD_SQL.ATTENDANCE_SUMMARY, params),
+    executeQuery(DASHBOARD_SQL.DEPARTMENT_WISE_STATS, params),
+    executeQuery(DASHBOARD_SQL.COURSE_WISE_STATS, params),
+    executeQuery(DASHBOARD_SQL.ADMISSION_TREND, params),
+    executeQuery(DASHBOARD_SQL.RECENT_ACTIVITIES, params),
     collegeRepo.findCollegeById(collegeId),
   ]);
 
@@ -18,6 +21,8 @@ async function getCollegeDashboard(collegeId) {
 
   return {
     metrics: summaryRes.recordset[0],
+    attendanceSummary: attRes.recordset[0] || { TotalRecords: 0, PresentCount: 0, AbsentCount: 0, LeaveCount: 0, AttendancePercentage: 0 },
+    departmentStats: deptRes.recordset,
     courseStats: courseRes.recordset,
     admissionStats: trendRes.recordset,
     recentActivities: activityRes.recordset,

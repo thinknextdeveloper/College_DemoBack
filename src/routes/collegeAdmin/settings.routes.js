@@ -15,6 +15,8 @@ router.post('/custom-fields', requirePermission(['CUSTOM_FIELDS.ADD', 'SETTINGS.
 router.put('/custom-fields/:customFieldId', requirePermission(['CUSTOM_FIELDS.EDIT', 'SETTINGS.EDIT']), ctrl.updateCustomField);
 router.delete('/custom-fields/:customFieldId', requirePermission(['CUSTOM_FIELDS.DELETE', 'SETTINGS.EDIT']), ctrl.deleteCustomField);
 router.get('/audit-logs', requirePermission('SETTINGS.VIEW'), ctrl.listCollegeAuditLogs);
+router.get('/login-history', requirePermission('SETTINGS.VIEW'), ctrl.listCollegeLoginHistory);
+router.get('/permission-history', requirePermission(['RBAC.VIEW', 'SETTINGS.VIEW']), ctrl.listCollegePermissionHistory);
 router.get('/backups', requirePermission('SETTINGS.VIEW'), ctrl.listCollegeBackups);
 router.post('/backups', requirePermission('SETTINGS.EXPORT'), ctrl.triggerCollegeBackup);
 

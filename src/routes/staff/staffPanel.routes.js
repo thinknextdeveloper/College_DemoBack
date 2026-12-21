@@ -13,6 +13,7 @@ router.use(
 );
 
 router.get('/dashboard', ctrl.getDashboard);
+router.get('/hod-dashboard', requireUserTypes([USER_TYPES.HOD]), ctrl.getHodDashboard);
 router.get('/students', requirePermission('STUDENT.VIEW'), ctrl.getMyStudents);
 router.post('/attendance', requirePermission('ATTENDANCE.ADD'), ctrl.markAttendance);
 router.post('/leaves', ctrl.applyLeave);

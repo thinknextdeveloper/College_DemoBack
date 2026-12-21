@@ -82,13 +82,14 @@ const getUserOverrides = asyncHandler(async (req, res) => {
 
 const updateUserOverrides = asyncHandler(async (req, res) => {
   const userId = parseInt(req.params.userId, 10);
-  await rbacRepo.assertUserInCollege(req.tenant.isSuperAdmin ? null : req.tenant.collegeId, userId);
+  const targetUser = await rbacRepo.assertUserInCollege(req.tenant.isSuperAdmin ? null : req.tenant.collegeId, userId);
+  const targetCollegeId = req.tenant.isSuperAdmin ? (targetUser.CollegeId ?? null) : req.tenant.collegeId;
   const overrides = req.body.overrides || [];
   await withTransaction(async (txReq) => {
-    await rbacRepo.saveUserPermissions(req.tenant.collegeId, userId, overrides, req.user.userId, txReq);
+    await rbacRepo.saveUserPermissions(targetCollegeId, userId, overrides, req.user.userId, txReq);
     await rbacRepo.insertPermissionHistory(
       {
-        collegeId: req.tenant.collegeId,
+        collegeId: targetCollegeId,
         targetType: 'USER',
         targetId: userId,
         permissionKey: 'USER_OVERRIDES',

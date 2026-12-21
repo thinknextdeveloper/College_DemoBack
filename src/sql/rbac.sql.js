@@ -5,6 +5,7 @@ const RBAC_SQL = {
            ms.ConfigJson
     FROM dbo.Modules m
     LEFT JOIN dbo.ModuleSettings ms ON ms.ModuleCode = m.ModuleCode AND ms.CollegeId = @CollegeId
+    WHERE m.ModuleCode <> N'SUPER_ADMIN'
     ORDER BY m.SortOrder ASC;
   `,
 

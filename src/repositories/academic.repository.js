@@ -2,7 +2,7 @@ const { sql, executeQuery } = require('../database/queryExecutor');
 const { withTransaction } = require('../database/transaction');
 const ACADEMIC_SQL = require('../sql/academic.sql');
 const { assertIdsInCollege, assertAcademicHierarchy } = require('../utils/tenantGuard.util');
-const { ConflictError, NotFoundError } = require('../utils/appError');
+const { ConflictError, NotFoundError, BadRequestError } = require('../utils/appError');
 
 function buildRefMessage(entityLabel, countsObj) {
   const parts = Object.entries(countsObj || {})
@@ -580,6 +580,18 @@ async function createAllocation(collegeId, data) {
     sectionId: data.sectionId || null,
   });
 
+  const dupRes = await executeQuery(ACADEMIC_SQL.FIND_DUPLICATE_ALLOCATION, [
+    { name: 'CollegeId', type: sql.Int, value: collegeId },
+    { name: 'StaffId', type: sql.Int, value: data.staffId },
+    { name: 'SessionId', type: sql.Int, value: data.sessionId },
+    { name: 'ClassId', type: sql.Int, value: data.classId },
+    { name: 'SectionId', type: sql.Int, value: data.sectionId || null },
+    { name: 'SubjectId', type: sql.Int, value: data.subjectId },
+  ]);
+  if (dupRes.recordset.length) {
+    throw new ConflictError('This staff member is already assigned to the selected subject, class, section, and session');
+  }
+
   const res = await executeQuery(ACADEMIC_SQL.CREATE_ALLOCATION, [
     { name: 'CollegeId', type: sql.Int, value: collegeId },
     { name: 'StaffId', type: sql.Int, value: data.staffId },
@@ -606,6 +618,46 @@ async function listTimetables(collegeId, { classId = null, sectionId = null, sta
   return res.recordset;
 }
 
+function validateTimeRange(startTime, endTime) {
+  const s = String(startTime || '').trim();
+  const e = String(endTime || '').trim();
+  if (!/^\d{2}:\d{2}$/.test(s) || !/^\d{2}:\d{2}$/.test(e)) {
+    throw new BadRequestError('Start time and end time must use HH:MM (24-hour) format');
+  }
+  if (s >= e) {
+    throw new BadRequestError('End time must be after start time');
+  }
+  return { startTime: s, endTime: e };
+}
+
+async function assertNoTimetableConflict(collegeId, data, excludeTimetableId = null) {
+  const { startTime, endTime } = validateTimeRange(data.startTime, data.endTime);
+  const res = await executeQuery(ACADEMIC_SQL.CHECK_TIMETABLE_CONFLICTS, [
+    { name: 'CollegeId', type: sql.Int, value: collegeId },
+    { name: 'SessionId', type: sql.Int, value: data.sessionId },
+    { name: 'DayOfWeek', type: sql.NVarChar(15), value: String(data.dayOfWeek || '').toUpperCase() },
+    { name: 'StartTime', type: sql.NVarChar(10), value: startTime },
+    { name: 'EndTime', type: sql.NVarChar(10), value: endTime },
+    { name: 'ClassId', type: sql.Int, value: data.classId },
+    { name: 'SectionId', type: sql.Int, value: data.sectionId || null },
+    { name: 'StaffId', type: sql.Int, value: data.staffId || null },
+    { name: 'ClassroomId', type: sql.Int, value: data.classroomId || null },
+    { name: 'LabId', type: sql.Int, value: data.labId || null },
+    { name: 'RoomNo', type: sql.NVarChar(40), value: data.roomNo || null },
+    { name: 'ExcludeTimetableId', type: sql.Int, value: excludeTimetableId },
+  ]);
+  if (res.recordset.length) {
+    const c = res.recordset[0];
+    const reason = c.ConflictType === 'STAFF_CONFLICT'
+      ? `Staff member "${c.StaffName || c.StaffId}" is already scheduled`
+      : c.ConflictType === 'ROOM_CONFLICT'
+        ? `Room/Lab "${c.RoomNo || c.ClassroomId || c.LabId}" is already booked`
+        : `Class "${c.ClassName}${c.SectionName ? ` - ${c.SectionName}` : ''}" already has a lecture`;
+    throw new ConflictError(`Timetable conflict on ${c.DayOfWeek} (${c.StartTime}-${c.EndTime}): ${reason}`);
+  }
+  return { startTime, endTime };
+}
+
 async function createTimetable(collegeId, data) {
   await assertIdsInCollege(collegeId, 'AcademicSessions', [data.sessionId]);
   await assertIdsInCollege(collegeId, 'Classes', [data.classId]);
@@ -623,6 +675,8 @@ async function createTimetable(collegeId, data) {
     sectionId: data.sectionId || null,
   });
 
+  const { startTime, endTime } = await assertNoTimetableConflict(collegeId, data, null);
+
   const res = await executeQuery(ACADEMIC_SQL.CREATE_TIMETABLE, [
     { name: 'CollegeId', type: sql.Int, value: collegeId },
     { name: 'SessionId', type: sql.Int, value: data.sessionId },
@@ -637,11 +691,52 @@ async function createTimetable(collegeId, data) {
     { name: 'ClassroomId', type: sql.Int, value: data.classroomId || null },
     { name: 'LabId', type: sql.Int, value: data.labId || null },
     { name: 'DayOfWeek', type: sql.NVarChar(15), value: data.dayOfWeek.toUpperCase() },
-    { name: 'StartTime', type: sql.NVarChar(10), value: data.startTime },
-    { name: 'EndTime', type: sql.NVarChar(10), value: data.endTime },
+    { name: 'StartTime', type: sql.NVarChar(10), value: startTime },
+    { name: 'EndTime', type: sql.NVarChar(10), value: endTime },
     { name: 'RoomNo', type: sql.NVarChar(40), value: data.roomNo || null },
   ]);
   return res.recordset[0];
+}
+
+async function updateTimetable(collegeId, timetableId, data) {
+  await assertIdsInCollege(collegeId, 'AcademicSessions', [data.sessionId]);
+  await assertIdsInCollege(collegeId, 'Classes', [data.classId]);
+  await assertIdsInCollege(collegeId, 'Subjects', [data.subjectId]);
+  if (data.staffId) await assertIdsInCollege(collegeId, 'Staff', [data.staffId]);
+  if (data.workingDayId) await assertIdsInCollege(collegeId, 'WorkingDays', [data.workingDayId]);
+  if (data.timeSlotId) await assertIdsInCollege(collegeId, 'TimeSlots', [data.timeSlotId]);
+  if (data.classroomId) await assertIdsInCollege(collegeId, 'Classrooms', [data.classroomId]);
+  if (data.labId) await assertIdsInCollege(collegeId, 'Laboratories', [data.labId]);
+  await assertAcademicHierarchy(collegeId, {
+    sessionId: data.sessionId,
+    batchId: data.batchId || null,
+    classId: data.classId,
+    semesterId: data.semesterId || null,
+    sectionId: data.sectionId || null,
+  });
+
+  const { startTime, endTime } = await assertNoTimetableConflict(collegeId, data, timetableId);
+
+  const res = await executeQuery(ACADEMIC_SQL.UPDATE_TIMETABLE, [
+    { name: 'TimetableId', type: sql.Int, value: timetableId },
+    { name: 'CollegeId', type: sql.Int, value: collegeId },
+    { name: 'SessionId', type: sql.Int, value: data.sessionId },
+    { name: 'BatchId', type: sql.Int, value: data.batchId || null },
+    { name: 'ClassId', type: sql.Int, value: data.classId },
+    { name: 'SectionId', type: sql.Int, value: data.sectionId || null },
+    { name: 'SubjectId', type: sql.Int, value: data.subjectId },
+    { name: 'StaffId', type: sql.Int, value: data.staffId || null },
+    { name: 'SemesterId', type: sql.Int, value: data.semesterId || null },
+    { name: 'WorkingDayId', type: sql.Int, value: data.workingDayId || null },
+    { name: 'TimeSlotId', type: sql.Int, value: data.timeSlotId || null },
+    { name: 'ClassroomId', type: sql.Int, value: data.classroomId || null },
+    { name: 'LabId', type: sql.Int, value: data.labId || null },
+    { name: 'DayOfWeek', type: sql.NVarChar(15), value: data.dayOfWeek.toUpperCase() },
+    { name: 'StartTime', type: sql.NVarChar(10), value: startTime },
+    { name: 'EndTime', type: sql.NVarChar(10), value: endTime },
+    { name: 'RoomNo', type: sql.NVarChar(40), value: data.roomNo || null },
+  ]);
+  return res.recordset[0] || null;
 }
 
 async function listCalendar(collegeId) {
@@ -650,6 +745,9 @@ async function listCalendar(collegeId) {
 }
 
 async function createCalendarEvent(collegeId, data) {
+  if (data.startDate && data.endDate && data.startDate > data.endDate) {
+    throw new BadRequestError('Event end date cannot be before start date');
+  }
   const res = await executeQuery(ACADEMIC_SQL.CREATE_CALENDAR, [
     { name: 'CollegeId', type: sql.Int, value: collegeId },
     { name: 'SessionId', type: sql.Int, value: data.sessionId || null },
@@ -660,6 +758,23 @@ async function createCalendarEvent(collegeId, data) {
     { name: 'Description', type: sql.NVarChar(500), value: data.description || null },
   ]);
   return res.recordset[0];
+}
+
+async function updateCalendarEvent(collegeId, calendarId, data) {
+  if (data.startDate && data.endDate && data.startDate > data.endDate) {
+    throw new BadRequestError('Event end date cannot be before start date');
+  }
+  const res = await executeQuery(ACADEMIC_SQL.UPDATE_CALENDAR, [
+    { name: 'CalendarId', type: sql.Int, value: calendarId },
+    { name: 'CollegeId', type: sql.Int, value: collegeId },
+    { name: 'SessionId', type: sql.Int, value: data.sessionId || null },
+    { name: 'Title', type: sql.NVarChar(200), value: data.title },
+    { name: 'EventType', type: sql.NVarChar(30), value: data.eventType || 'ACADEMIC' },
+    { name: 'StartDate', type: sql.Date, value: data.startDate },
+    { name: 'EndDate', type: sql.Date, value: data.endDate },
+    { name: 'Description', type: sql.NVarChar(500), value: data.description || null },
+  ]);
+  return res.recordset[0] || null;
 }
 
 async function listHolidays(collegeId) {
@@ -676,6 +791,18 @@ async function createHoliday(collegeId, data) {
     { name: 'Description', type: sql.NVarChar(300), value: data.description || null },
   ]);
   return res.recordset[0];
+}
+
+async function updateHoliday(collegeId, holidayId, data) {
+  const res = await executeQuery(ACADEMIC_SQL.UPDATE_HOLIDAY, [
+    { name: 'HolidayId', type: sql.Int, value: holidayId },
+    { name: 'CollegeId', type: sql.Int, value: collegeId },
+    { name: 'SessionId', type: sql.Int, value: data.sessionId || null },
+    { name: 'HolidayName', type: sql.NVarChar(150), value: data.holidayName },
+    { name: 'HolidayDate', type: sql.Date, value: data.holidayDate },
+    { name: 'Description', type: sql.NVarChar(300), value: data.description || null },
+  ]);
+  return res.recordset[0] || null;
 }
 
 async function listHodCandidates(collegeId) {
@@ -734,10 +861,13 @@ module.exports = {
   createAllocation,
   listTimetables,
   createTimetable,
+  updateTimetable,
   listCalendar,
   createCalendarEvent,
+  updateCalendarEvent,
   listHolidays,
   createHoliday,
+  updateHoliday,
   listHodCandidates,
   softDeleteEntity,
 };
