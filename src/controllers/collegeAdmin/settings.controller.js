@@ -71,11 +71,34 @@ const listCollegeAuditLogs = asyncHandler(async (req, res) => {
   const { rows, total } = await auditRepo.listActivityLogs({
     collegeId: req.tenant.collegeId,
     moduleCode: req.query.moduleCode || null,
+    actionType: req.query.actionType || null,
+    entityType: req.query.entityType || null,
+    fromDate: req.query.fromDate || null,
+    toDate: req.query.toDate || null,
     search: req.query.search || null,
     offset,
     limit,
   });
   return sendPaginated(res, { rows, total, page, limit });
+});
+
+const listCollegeLoginHistory = asyncHandler(async (req, res) => {
+  const { page, limit, offset } = parsePagination(req.query);
+  const { rows, total } = await auditRepo.listLoginHistory({
+    collegeId: req.tenant.collegeId,
+    status: req.query.status || null,
+    fromDate: req.query.fromDate || null,
+    toDate: req.query.toDate || null,
+    search: req.query.search || null,
+    offset,
+    limit,
+  });
+  return sendPaginated(res, { rows, total, page, limit });
+});
+
+const listCollegePermissionHistory = asyncHandler(async (req, res) => {
+  const rows = await rbacRepo.listPermissionHistory(req.tenant.collegeId);
+  return sendSuccess(res, { data: rows });
 });
 
 const listCollegeBackups = asyncHandler(async (req, res) => {
@@ -97,6 +120,8 @@ module.exports = {
   updateCustomField,
   deleteCustomField,
   listCollegeAuditLogs,
+  listCollegeLoginHistory,
+  listCollegePermissionHistory,
   listCollegeBackups,
   triggerCollegeBackup,
 };

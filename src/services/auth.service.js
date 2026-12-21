@@ -63,16 +63,23 @@ async function getLoginTypes() {
 }
 
 async function login({ collegeCode, username, password, loginType, ipAddress, userAgent }) {
-  const portal = LOGIN_TYPES[loginType];
-  if (!portal) {
-    throw new BadRequestError('Invalid login type');
-  }
-  if (portal.requiresCollegeCode && !collegeCode?.trim()) {
-    throw new BadRequestError('College code is required');
+  let portal = null;
+  if (loginType) {
+    portal = Object.prototype.hasOwnProperty.call(LOGIN_TYPES, loginType)
+      ? LOGIN_TYPES[loginType]
+      : null;
+    if (!portal) {
+      throw new BadRequestError('Invalid login type');
+    }
+    if (portal.requiresCollegeCode && !collegeCode?.trim()) {
+      throw new BadRequestError('College code is required');
+    }
   }
 
   // Login types that do not use a college code ignore any code sent by the client
-  const normalizedCode = portal.requiresCollegeCode ? collegeCode.trim().toUpperCase() : null;
+  const normalizedCode = portal
+    ? (portal.requiresCollegeCode ? collegeCode.trim().toUpperCase() : null)
+    : (collegeCode?.trim() ? collegeCode.trim().toUpperCase() : null);
   const normalizedUsername = username.trim();
 
   const user = await authRepo.findUserForLogin(normalizedUsername, normalizedCode);
@@ -151,7 +158,7 @@ async function login({ collegeCode, username, password, loginType, ipAddress, us
 
   // The user must belong to the login type they used (e.g. a student cannot use the Admin card).
   // Same generic message as a wrong password so account types are not revealed.
-  if (!portal.userTypes.includes(user.UserType)) {
+  if (portal && !portal.userTypes.includes(user.UserType)) {
     await authRepo.insertLoginHistory({
       userId: user.UserId,
       collegeId: user.CollegeId,

@@ -67,8 +67,33 @@ const APPROVAL_STATUSES = ['PENDING', 'APPROVED', 'REJECTED'];
 const VERIFICATION_STATUSES = ['PENDING', 'VERIFIED', 'REJECTED'];
 const ATTENDANCE_STATUSES = ['PRESENT', 'ABSENT', 'LEAVE'];
 
+const LOGIN_TYPES = {
+  SUPER_ADMIN: {
+    key: 'SUPER_ADMIN',
+    title: 'Super Admin Login',
+    description: 'For platform owners. Sign in to create and manage colleges, plans and global settings.',
+    requiresCollegeCode: false,
+    userTypes: [USER_TYPES.SUPER_ADMIN],
+  },
+  COLLEGE_ADMIN: {
+    key: 'COLLEGE_ADMIN',
+    title: 'College Admin Login',
+    description: 'For college administrators and staff. Sign in with your college code to manage your campus workspace.',
+    requiresCollegeCode: true,
+    userTypes: [USER_TYPES.COLLEGE_ADMIN, USER_TYPES.HOD, USER_TYPES.STAFF, USER_TYPES.CUSTOM],
+  },
+  STUDENT: {
+    key: 'STUDENT',
+    title: 'Student Login',
+    description: 'Sign in with your college code and UID to access your student services and account.',
+    requiresCollegeCode: true,
+    userTypes: [USER_TYPES.STUDENT],
+  },
+};
+
 module.exports = {
   USER_TYPES,
+  LOGIN_TYPES,
   DATA_SCOPES,
   MODULE_CODES,
   PERMISSION_ACTIONS,
