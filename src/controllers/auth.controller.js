@@ -10,8 +10,6 @@ const REFRESH_COOKIE_OPTIONS = {
 };
 
 const login = asyncHandler(async (req, res) => {
-  console.log('1) CONTROLLER body:', JSON.stringify(req.body));
-
   const result = await authService.login({
     collegeCode: req.body.collegeCode,
     username: req.body.username,
