@@ -14,6 +14,7 @@ const AUTH_SQL = {
       u.IsActive,
       u.IsLocked,
       u.MustChangePassword,
+      u.PasswordExpiresAt,
       c.CollegeCode,
       c.Name AS CollegeName,
       c.Status AS CollegeStatus,
@@ -23,7 +24,7 @@ const AUTH_SQL = {
     FROM dbo.Users u
     LEFT JOIN dbo.Colleges c ON c.CollegeId = u.CollegeId AND c.IsDeleted = 0
     LEFT JOIN dbo.Roles r ON r.RoleId = u.RoleId AND r.IsDeleted = 0
-    WHERE u.Username = @Username
+    WHERE (u.Username = @Username OR (u.Email IS NOT NULL AND u.Email = @Username))
       AND u.IsDeleted = 0
       AND (
         (@CollegeCode IS NULL AND (u.CollegeId IS NULL OR u.UserType <> N'SUPER_ADMIN'))
@@ -45,11 +46,14 @@ const AUTH_SQL = {
       u.IsActive,
       u.IsLocked,
       u.MustChangePassword,
+      u.PasswordExpiresAt,
       u.LastLoginAt,
       c.CollegeCode,
       c.Name AS CollegeName,
       c.ShortName AS CollegeShortName,
+      c.LogoFileId AS CollegeLogoFileId,
       c.Status AS CollegeStatus,
+      cs.EmailBrandColor AS ThemeColor,
       r.RoleCode,
       r.RoleName,
       r.DataScope,
@@ -65,11 +69,32 @@ const AUTH_SQL = {
       stu.SessionId AS StudentSessionId
     FROM dbo.Users u
     LEFT JOIN dbo.Colleges c ON c.CollegeId = u.CollegeId AND c.IsDeleted = 0
+    LEFT JOIN dbo.CollegeSettings cs ON cs.CollegeId = u.CollegeId
     LEFT JOIN dbo.Roles r ON r.RoleId = u.RoleId AND r.IsDeleted = 0
     LEFT JOIN dbo.Staff st ON st.UserId = u.UserId AND st.IsDeleted = 0
     LEFT JOIN dbo.Students stu ON stu.UserId = u.UserId AND stu.IsDeleted = 0
     WHERE u.UserId = @UserId
       AND u.IsDeleted = 0;
+  `,
+
+  FIND_ACTIVE_USER_TYPES: `
+    SELECT DISTINCT UserType
+    FROM dbo.Users
+    WHERE IsDeleted = 0 AND IsActive = 1;
+  `,
+
+  LIST_LOGIN_PORTALS: `
+    SELECT PortalId, PortalKey, Title, Description, Icon, UsernameLabel,
+           UsernamePlaceholder, RequiresCollegeCode, AllowedUserTypesJson, DisplayOrder, IsActive
+    FROM dbo.LoginPortals
+    WHERE IsActive = 1
+    ORDER BY DisplayOrder ASC, PortalId ASC;
+  `,
+
+  GET_PUBLIC_SYSTEM_CONFIG: `
+    SELECT ConfigKey, ConfigValue
+    FROM dbo.SystemConfig
+    WHERE IsPublic = 1;
   `,
 
   UPDATE_LAST_LOGIN: `

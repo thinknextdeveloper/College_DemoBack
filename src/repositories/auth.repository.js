@@ -75,9 +75,31 @@ async function insertLoginHistory({ userId, collegeId, collegeCodeAttempted, use
   ]);
 }
 
+async function findActiveUserTypes() {
+  const res = await executeQuery(AUTH_SQL.FIND_ACTIVE_USER_TYPES);
+  return res.recordset.map((r) => r.UserType);
+}
+
+async function listLoginPortals() {
+  const res = await executeQuery(AUTH_SQL.LIST_LOGIN_PORTALS);
+  return res.recordset;
+}
+
+async function getPublicSystemConfig() {
+  const res = await executeQuery(AUTH_SQL.GET_PUBLIC_SYSTEM_CONFIG);
+  const out = {};
+  for (const row of res.recordset) {
+    out[row.ConfigKey] = row.ConfigValue;
+  }
+  return out;
+}
+
 module.exports = {
   findUserForLogin,
   findUserContextById,
+  findActiveUserTypes,
+  listLoginPortals,
+  getPublicSystemConfig,
   updateLastLogin,
   updatePassword,
   insertSession,

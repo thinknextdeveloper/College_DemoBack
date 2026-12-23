@@ -6,7 +6,7 @@ const bulkCtrl = require('../../controllers/collegeAdmin/academicBulk.controller
 const { authenticate } = require('../../middleware/auth.middleware');
 const { enforceCollegeIsolation } = require('../../middleware/tenant.middleware');
 const { requireModule } = require('../../middleware/moduleGate.middleware');
-const { requirePermission } = require('../../middleware/permission.middleware');
+const { requirePermission, requireUserTypes } = require('../../middleware/permission.middleware');
 const { validate } = require('../../middleware/validate.middleware');
 const {
   sessionSchema,
@@ -18,12 +18,17 @@ const {
   subjectSchema,
   statusToggleSchema,
 } = require('../../validators/academic.validator');
-const { MODULE_CODES } = require('../../config/constants');
+const { MODULE_CODES, USER_TYPES } = require('../../config/constants');
 
 const memoryUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
 
 const router = express.Router();
-router.use(authenticate, enforceCollegeIsolation, requireModule(MODULE_CODES.ACADEMIC));
+router.use(
+  authenticate,
+  enforceCollegeIsolation,
+  requireUserTypes([USER_TYPES.COLLEGE_ADMIN, USER_TYPES.HOD, USER_TYPES.STAFF, USER_TYPES.CUSTOM]),
+  requireModule(MODULE_CODES.ACADEMIC)
+);
 
 // Academic Sessions
 router.get('/sessions', requirePermission('ACADEMIC.VIEW'), ctrl.listSessions);

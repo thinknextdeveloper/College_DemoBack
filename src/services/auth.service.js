@@ -2,10 +2,11 @@ const crypto = require('crypto');
 const authRepo = require('../repositories/auth.repository');
 const auditRepo = require('../repositories/audit.repository');
 const { resolveUserAccessContext } = require('./permissionResolver.service');
+const menuService = require('./menu.service');
 const { verifyPassword, hashPassword, hashToken } = require('../utils/password.util');
 const { signAccessToken, signRefreshToken, verifyRefreshToken } = require('../utils/jwt.util');
 const { UnauthorizedError, ForbiddenError, BadRequestError } = require('../utils/appError');
-const { USER_TYPES, MODULE_CODES, LOGIN_TYPES } = require('../config/constants');
+const { USER_TYPES, MODULE_CODES } = require('../config/constants');
 
 function getRefreshExpiryDate() {
   const d = new Date();
@@ -13,13 +14,15 @@ function getRefreshExpiryDate() {
   return d;
 }
 
-function formatUserPayload(userContext, accessContext) {
+function formatUserPayload(userContext, accessContext, menuContext = null) {
   return {
     userId: userContext.UserId,
     collegeId: userContext.CollegeId,
     collegeCode: userContext.CollegeCode || null,
     collegeName: userContext.CollegeName || null,
     collegeShortName: userContext.CollegeShortName || null,
+    collegeLogoFileId: userContext.CollegeLogoFileId || null,
+    themeColor: userContext.ThemeColor || null,
     username: userContext.Username,
     email: userContext.Email,
     fullName: userContext.FullName,
@@ -38,39 +41,75 @@ function formatUserPayload(userContext, accessContext) {
     studentSemesterId: userContext.StudentSemesterId || null,
     studentSectionId: userContext.StudentSectionId || null,
     mustChangePassword: Boolean(userContext.MustChangePassword),
+    passwordExpiresAt: userContext.PasswordExpiresAt || null,
     dataScope: accessContext.dataScope,
     enabledModules: accessContext.enabledModuleCodes,
     modules: accessContext.modules,
     permissions: accessContext.permissions,
     assignedClasses: accessContext.assignedClasses,
+    panelKey: menuContext?.panelKey || null,
+    menus: menuContext?.menus || [],
+    homeRoute: menuContext?.homeRoute || null,
   };
 }
 
+function parseAllowedUserTypes(jsonStr) {
+  try {
+    const arr = JSON.parse(jsonStr);
+    return Array.isArray(arr) ? arr : [];
+  } catch {
+    return [];
+  }
+}
+
+async function getPublicConfig() {
+  return authRepo.getPublicSystemConfig();
+}
+
 /**
- * Login profiles shown on the login page.
- * Only profiles that have at least one active user in the database are returned.
+ * Database-driven login portals from dbo.LoginPortals.
+ * Only active portals that have at least one active user in dbo.Users are returned.
  */
 async function getLoginTypes() {
-  const existingUserTypes = new Set(await authRepo.findActiveUserTypes());
-  return Object.values(LOGIN_TYPES)
-    .filter((lt) => lt.userTypes.some((t) => existingUserTypes.has(t)))
-    .map(({ key, title, description, requiresCollegeCode }) => ({
-      key,
-      title,
-      description,
-      requiresCollegeCode,
-    }));
+  const [portals, activeTypes] = await Promise.all([
+    authRepo.listLoginPortals(),
+    authRepo.findActiveUserTypes(),
+  ]);
+  const existingUserTypes = new Set(activeTypes);
+
+  return portals
+    .map((p) => {
+      const userTypes = parseAllowedUserTypes(p.AllowedUserTypesJson);
+      return {
+        portalId: p.PortalId,
+        key: p.PortalKey,
+        title: p.Title,
+        description: p.Description,
+        icon: p.Icon || 'Building2',
+        usernameLabel: p.UsernameLabel || 'Username',
+        usernamePlaceholder: p.UsernamePlaceholder || 'Enter username',
+        requiresCollegeCode: Boolean(p.RequiresCollegeCode),
+        displayOrder: p.DisplayOrder,
+        userTypes,
+      };
+    })
+    .filter((p) => p.userTypes.some((t) => existingUserTypes.has(t)))
+    .map(({ userTypes, ...rest }) => rest);
 }
 
 async function login({ collegeCode, username, password, loginType, ipAddress, userAgent }) {
   let portal = null;
   if (loginType) {
-    portal = Object.prototype.hasOwnProperty.call(LOGIN_TYPES, loginType)
-      ? LOGIN_TYPES[loginType]
-      : null;
-    if (!portal) {
+    const dbPortals = await authRepo.listLoginPortals();
+    const matched = dbPortals.find((p) => p.PortalKey === loginType);
+    if (!matched) {
       throw new BadRequestError('Invalid login type');
     }
+    portal = {
+      key: matched.PortalKey,
+      requiresCollegeCode: Boolean(matched.RequiresCollegeCode),
+      userTypes: parseAllowedUserTypes(matched.AllowedUserTypesJson),
+    };
     if (portal.requiresCollegeCode && !collegeCode?.trim()) {
       throw new BadRequestError('College code is required');
     }
@@ -141,6 +180,20 @@ async function login({ collegeCode, username, password, loginType, ipAddress, us
     throw new ForbiddenError('User account is inactive or locked.');
   }
 
+  if (user.PasswordExpiresAt && new Date(user.PasswordExpiresAt) < new Date()) {
+    await authRepo.insertLoginHistory({
+      userId: user.UserId,
+      collegeId: user.CollegeId,
+      collegeCodeAttempted: normalizedCode,
+      usernameAttempted: normalizedUsername,
+      status: 'BLOCKED',
+      failureReason: 'Password expired',
+      ipAddress,
+      userAgent,
+    });
+    throw new ForbiddenError('Your password has expired. Contact your administrator to reset it.');
+  }
+
   const passwordMatches = await verifyPassword(password, user.PasswordHash);
   if (!passwordMatches) {
     await authRepo.insertLoginHistory({
@@ -209,11 +262,12 @@ async function login({ collegeCode, username, password, loginType, ipAddress, us
 
   const userContext = await authRepo.findUserContextById(user.UserId);
   const accessContext = await resolveUserAccessContext(userContext);
+  const menuContext = await menuService.resolveMenusForUser(userContext, accessContext);
 
   return {
     accessToken,
     refreshToken,
-    user: formatUserPayload(userContext, accessContext),
+    user: formatUserPayload(userContext, accessContext, menuContext),
   };
 }
 
@@ -255,11 +309,12 @@ async function refreshSession(refreshToken) {
   await authRepo.rotateSessionToken(session.SessionId, hashToken(newRefreshToken), getRefreshExpiryDate());
 
   const accessContext = await resolveUserAccessContext(userContext);
+  const menuContext = await menuService.resolveMenusForUser(userContext, accessContext);
 
   return {
     accessToken: newAccessToken,
     refreshToken: newRefreshToken,
-    user: formatUserPayload(userContext, accessContext),
+    user: formatUserPayload(userContext, accessContext, menuContext),
   };
 }
 
@@ -275,7 +330,8 @@ async function getProfile(userId) {
     throw new UnauthorizedError('User not found');
   }
   const accessContext = await resolveUserAccessContext(userContext);
-  return formatUserPayload(userContext, accessContext);
+  const menuContext = await menuService.resolveMenusForUser(userContext, accessContext);
+  return formatUserPayload(userContext, accessContext, menuContext);
 }
 
 async function changePassword({ userId, collegeId, currentPassword, newPassword, ipAddress, userAgent }) {
@@ -303,6 +359,7 @@ async function changePassword({ userId, collegeId, currentPassword, newPassword,
 }
 
 module.exports = {
+  getPublicConfig,
   getLoginTypes,
   login,
   refreshSession,

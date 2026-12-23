@@ -7,6 +7,8 @@ const { loginSchema, refreshSchema, changePasswordSchema } = require('../validat
 
 const router = express.Router();
 
+router.get('/login-types', authController.getLoginTypes);
+router.get('/config', authController.getPublicConfig);
 router.post('/login', loginLimiter, validate(loginSchema), authController.login);
 router.post('/refresh', validate(refreshSchema), authController.refresh);
 router.post('/logout', authenticate, authController.logout);

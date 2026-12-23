@@ -49,7 +49,9 @@ app.use(`${env.API_PREFIX}/college/settings`, require('./src/routes/collegeAdmin
 app.use(`${env.API_PREFIX}/staff-panel`, require('./src/routes/staff/staffPanel.routes'));
 app.use(`${env.API_PREFIX}/student-panel`, require('./src/routes/student/studentPanel.routes'));
 
-// Shared Services (Files, Search, Notifications)
+// Shared Services (Files, Search, Notifications, Dynamic Menus & Metadata)
+app.use(`${env.API_PREFIX}/menus`, require('./src/routes/shared/menu.routes'));
+app.use(`${env.API_PREFIX}/metadata`, require('./src/routes/shared/metadata.routes'));
 app.use(`${env.API_PREFIX}/files`, require('./src/routes/shared/file.routes'));
 app.use(`${env.API_PREFIX}/shared`, require('./src/routes/shared/shared.routes'));
 

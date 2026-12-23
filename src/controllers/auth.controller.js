@@ -9,6 +9,16 @@ const REFRESH_COOKIE_OPTIONS = {
   maxAge: 7 * 24 * 60 * 60 * 1000,
 };
 
+const getLoginTypes = asyncHandler(async (_req, res) => {
+  const data = await authService.getLoginTypes();
+  return sendSuccess(res, { data });
+});
+
+const getPublicConfig = asyncHandler(async (_req, res) => {
+  const data = await authService.getPublicConfig();
+  return sendSuccess(res, { data });
+});
+
 const login = asyncHandler(async (req, res) => {
   const result = await authService.login({
     collegeCode: req.body.collegeCode,
@@ -60,6 +70,8 @@ const changePassword = asyncHandler(async (req, res) => {
 });
 
 module.exports = {
+  getLoginTypes,
+  getPublicConfig,
   login,
   refresh,
   logout,
